@@ -119,6 +119,46 @@ describe SendInvitationsJob do
         expect(responseobj.invitation_set.invitation_text).to eq smstext
       end
 
+      it 'does not send a reminder if the questionnaire was completed through a different response' do
+        measurement = FactoryBot.create(:measurement, questionnaire: questionnaire)
+        responseobj.update!(measurement: measurement)
+        responseobj.invitation_set.update!(created_at: 1.hour.ago, invitation_text: 'dont change me')
+        FactoryBot.create(:sms_invitation,
+                          invitation_set: responseobj.invitation_set,
+                          invited_state: Invitation::SENT_STATE)
+        # An older open response of the same measurement, which is shown first when following the invitation link
+        older_response = FactoryBot.create(:response,
+                                           measurement: measurement,
+                                           protocol_subscription: protocol_subscription,
+                                           open_from: 1.day.ago)
+        older_response.complete!
+
+        ActiveJob::Base.queue_adapter = :test
+        expect do
+          subject.perform(responseobj.invitation_set)
+        end.not_to have_enqueued_job(SendInvitationJob)
+        expect(responseobj.invitation_set.reload.invitations.first.invited_state).to eq Invitation::SENT_STATE
+      end
+
+      it 'still sends a reminder if the questionnaire was completed before the invitation set was created' do
+        measurement = FactoryBot.create(:measurement, questionnaire: questionnaire)
+        responseobj.update!(measurement: measurement)
+        responseobj.invitation_set.update!(invitation_text: 'dont change me')
+        FactoryBot.create(:sms_invitation,
+                          invitation_set: responseobj.invitation_set,
+                          invited_state: Invitation::SENT_STATE)
+        FactoryBot.create(:response,
+                          measurement: measurement,
+                          protocol_subscription: protocol_subscription,
+                          open_from: 2.days.ago,
+                          completed_at: 1.day.ago)
+
+        ActiveJob::Base.queue_adapter = :test
+        expect do
+          subject.perform(responseobj.invitation_set)
+        end.to have_enqueued_job(SendInvitationJob).with(instance_of(SmsInvitation), /[a-z0-9]{4}/)
+      end
+
       it 'does not send an invitation if the response was completed' do
         responseobj.completed_at = 5.minutes.ago
         responseobj.measurement = FactoryBot.create(:measurement, questionnaire: questionnaire)

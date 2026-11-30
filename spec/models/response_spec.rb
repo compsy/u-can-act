@@ -542,6 +542,80 @@ describe Response do
     end
   end
 
+  describe 'questionnaire_completed_since?' do
+    let(:person) { FactoryBot.create(:person) }
+    let(:questionnaire) { FactoryBot.create(:questionnaire) }
+    let(:protocol_subscription) { FactoryBot.create(:protocol_subscription, person: person) }
+    let(:measurement) { FactoryBot.create(:measurement, questionnaire: questionnaire) }
+    let(:responseobj) do
+      FactoryBot.create(:response, protocol_subscription: protocol_subscription, measurement: measurement)
+    end
+
+    def completed_response(protocol_subscription:, measurement:, completed_at: 10.minutes.ago)
+      FactoryBot.create(:response, protocol_subscription: protocol_subscription, measurement: measurement,
+                                   completed_at: completed_at)
+    end
+
+    it 'returns true if another response of the same measurement was completed since the given time' do
+      completed_response(protocol_subscription: protocol_subscription, measurement: measurement)
+      expect(responseobj.questionnaire_completed_since?(1.hour.ago)).to be true
+    end
+
+    it 'returns true if the same questionnaire was completed in a different protocol subscription' do
+      other_subscription = FactoryBot.create(:protocol_subscription, person: person)
+      other_measurement = FactoryBot.create(:measurement, questionnaire: questionnaire,
+                                                          protocol: other_subscription.protocol)
+      completed_response(protocol_subscription: other_subscription, measurement: other_measurement)
+      expect(responseobj.questionnaire_completed_since?(1.hour.ago)).to be true
+    end
+
+    it 'returns false if the questionnaire was completed before the given time' do
+      completed_response(protocol_subscription: protocol_subscription, measurement: measurement,
+                         completed_at: 2.hours.ago)
+      expect(responseobj.questionnaire_completed_since?(1.hour.ago)).to be false
+    end
+
+    it 'returns false if only a different questionnaire was completed' do
+      other_measurement = FactoryBot.create(:measurement, protocol: protocol_subscription.protocol)
+      completed_response(protocol_subscription: protocol_subscription, measurement: other_measurement)
+      expect(responseobj.questionnaire_completed_since?(1.hour.ago)).to be false
+    end
+
+    it 'returns false if the questionnaire was completed by a different person' do
+      other_subscription = FactoryBot.create(:protocol_subscription, protocol: protocol_subscription.protocol)
+      completed_response(protocol_subscription: other_subscription, measurement: measurement)
+      expect(responseobj.questionnaire_completed_since?(1.hour.ago)).to be false
+    end
+
+    it 'does not consider the response itself' do
+      responseobj.update!(completed_at: 10.minutes.ago)
+      expect(responseobj.questionnaire_completed_since?(1.hour.ago)).to be false
+    end
+
+    describe 'for a mentor' do
+      let(:person) { FactoryBot.create(:mentor) }
+      let(:protocol_subscription) do
+        FactoryBot.create(:protocol_subscription, person: person, filling_out_for: FactoryBot.create(:student))
+      end
+
+      it 'returns true if the questionnaire was completed for the same student' do
+        other_subscription = FactoryBot.create(:protocol_subscription,
+                                               person: person,
+                                               filling_out_for: protocol_subscription.filling_out_for)
+        completed_response(protocol_subscription: other_subscription, measurement: measurement)
+        expect(responseobj.questionnaire_completed_since?(1.hour.ago)).to be true
+      end
+
+      it 'returns false if the questionnaire was only completed for a different student' do
+        other_subscription = FactoryBot.create(:protocol_subscription,
+                                               person: person,
+                                               filling_out_for: FactoryBot.create(:student))
+        completed_response(protocol_subscription: other_subscription, measurement: measurement)
+        expect(responseobj.questionnaire_completed_since?(1.hour.ago)).to be false
+      end
+    end
+  end
+
   describe 'future?' do
     it 'returns true if the response is in the future' do
       responseobj = FactoryBot.create(:response, open_from: 1.hour.from_now)

@@ -12,7 +12,9 @@ class SendInvitationsJob < ApplicationJob
     open_responses = open_responses.select do |response|
       response.measurement.should_invite? &&
         response.protocol_subscription.active? &&
-        response.person.account_active?
+        response.person.account_active? &&
+        # The person may have filled out this questionnaire through a different response than the invited one.
+        !response.questionnaire_completed_since?(invitation_set.created_at)
     end
 
     # We don't want to invite if there are no responses that are open

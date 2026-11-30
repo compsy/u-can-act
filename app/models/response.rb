@@ -181,6 +181,24 @@ class Response < ApplicationRecord
     [student, mentor]
   end
 
+  # Whether the person filled out the questionnaire of this response since the given time, through any response.
+  # The completed response can be a different one than this response, for example an older open response of the same
+  # measurement (shown first when following an invitation link), a response for another group's protocol
+  # subscription, or a one-time response of a different protocol with the same questionnaire. Mentors fill out the
+  # same questionnaire for multiple students, so for mentors we only consider responses for the same student.
+  def questionnaire_completed_since?(time)
+    scope = Response.completed
+                    .where(completed_at: time..)
+                    .where.not(id: id)
+                    .joins(:protocol_subscription, :measurement)
+                    .where(protocol_subscriptions: { person_id: protocol_subscription.person_id },
+                           measurements: { questionnaire_id: measurement.questionnaire_id })
+    if protocol_subscription.person.mentor?
+      scope = scope.where(protocol_subscriptions: { filling_out_for_id: protocol_subscription.filling_out_for_id })
+    end
+    scope.exists?
+  end
+
   def response_expired?
     measurement.open_duration.present? &&
       Time.zone.now > TimeTools.increase_by_duration(open_from, measurement.open_duration)

@@ -58,8 +58,6 @@ gem 'rack-cors'
 
 gem 'pry-rails'
 
-gem 'dotenv-rails'
-
 gem 'coveralls_reborn', require: false
 
 # Delayed job for delayed calculation
@@ -81,9 +79,6 @@ gem 'active_model_serializers'
 # Gem for JWT / Authentication
 gem 'jwt'
 
-# current master, using this because the version on rubygems hasn't been updated
-gem 'knock', github: 'nsarno/knock', ref: '37e403a7c6d44f585b56a086245e41566a8d6fe1'
-
 # Gem for authorization
 # Using the 3.0 version because of this: https://github.com/CanCanCommunity/cancancan/pull/474
 gem 'cancancan', github: 'CanCanCommunity/cancancan', ref: '6e782102f5dfef4bd3cc3feadc49802ea942c234'
@@ -102,6 +97,7 @@ gem 'rswag-ui'
 gem 'ucf_messages'
 
 group :development, :test do
+  gem 'dotenv-rails'
   # Call 'byebug' anywhere in the code to stop execution and get a debugger console
   gem 'byebug', platforms: %i[mri mingw x64_mingw]
 
@@ -149,7 +145,6 @@ group :test do
 
   # selenium for js testing
   gem 'selenium-webdriver'
-  gem 'webdrivers', '=5.3.1'
 end
 
 group :production, :staging do

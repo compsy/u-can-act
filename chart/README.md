@@ -15,9 +15,11 @@ A Helm chart for SVC Questionnaires
 | redisSecretKey | string | REDIS_URL | The name of the connection string in the `redisSecretName` secret. |
 | mongoSecretName | string | reference to `secretName`| The secret for storing the mongodb credentials. Defaults to the same secret as stored in `secretName`. Must have a key defined in `mongoSecretKey` that contains a connection string. |
 | mongoSecretKey | string | MONGODB_URI | The name of the connection string in the `mongoSecretName` secret. |
+| extraVolumes | list | `[]` | Extra pod volumes for the web and worker deployments, for example a ConfigMap with the database CA. |
+| extraVolumeMounts | list | `[]` | Extra volume mounts for the web and worker containers. |
 | tag | string | `"latest"` | The tag of the questionnaire engine image to deploy. |
 | appsignalAppEnv | string | `"staging"` | The environment of the AppSignal application. |
-| curlImage | string | `"registry.gitlab.com/researchable/general/docker-images/curl:latest"` | The Docker image for the curl command used in the init container. |
+| curlImage | string | `"curlimages/curl:8.23.0"` | The Docker image for the curl command used in the init container. |
 | imagePullSecrets | list | `["gitlab-auth", "docker-auth"]` | List of image pull secrets used for pulling images from private registries. |
 | memory.web.request | string | `"768Mi"` | The memory request for the web container. |
 | memory.web.limit | string | `"1.5Gi"` | The memory limit for the web container. |

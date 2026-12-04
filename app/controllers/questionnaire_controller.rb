@@ -5,10 +5,13 @@ class QuestionnaireController < ApplicationController
 
   MAX_ANSWER_LENGTH = 2048
   MAX_DRAWING_LENGTH = 65_536
+  include ::UsesParticipantLocale
   include ::IsLoggedIn
+  include ::IsAdminAuthenticated
+  include ::RelativePathRedirect
 
   protect_from_forgery prepend: true, with: :exception, except: :create
-  skip_before_action :verify_authenticity_token, only: %i[interactive_render from_json interactive_post]
+  before_action :authenticate_admin, only: %i[interactive interactive_post interactive_render from_json]
   before_action :log_csrf_error, only: %i[create]
   before_action :set_locale, only: %i[show]
   before_action :set_response, only: %i[show preference destroy]
@@ -57,7 +60,9 @@ class QuestionnaireController < ApplicationController
       submit_text: I18n.t('questionnaires.save', locale: Rails.application.config.i18n.default_locale),
       action: '/questionnaire/from_json',
       unsubscribe_url: nil,
-      locale: Rails.application.config.i18n.default_locale.to_s
+      locale: Rails.application.config.i18n.default_locale.to_s,
+      params: { authenticity_token: form_authenticity_token(form_options: { action: '/questionnaire/from_json',
+                                                                            method: 'post' }) }
     )
 
     render 'questionnaire/show', layout: nil
@@ -103,7 +108,7 @@ class QuestionnaireController < ApplicationController
       end
       @response = orig_response
     end
-    redirect_to questionnaire_create_params[:callback_url] ||
+    redirect_to relative_path(questionnaire_create_params[:callback_url]) ||
                 NextPageFinder.get_next_page(current_user: current_user, previous_response: @response),
                 allow_other_host: true
   end
@@ -245,13 +250,12 @@ class QuestionnaireController < ApplicationController
 
   def stop_protocol_subscription_notice
     if @response.protocol_subscription.mentor?
-      "Succes: De begeleiding voor #{@response.protocol_subscription.filling_out_for.first_name} " \
-        'is gestopt.'
+      I18n.t('questionnaires.mentor_guidance_stopped',
+             first_name: @response.protocol_subscription.filling_out_for.first_name)
     elsif @response.protocol_subscription.person.role.group == Person::SOLO
       I18n.t('pages.klaar.header')
     else
-      "Je hebt je uitgeschreven voor het #{Rails.application.config.settings.application_name} onderzoek. " \
-        'Bedankt voor je inzet!'
+      I18n.t('questionnaires.unsubscribed', application_name: Rails.application.config.settings.application_name)
     end
   end
 
@@ -262,8 +266,7 @@ class QuestionnaireController < ApplicationController
 
       next if drawing_within_limits?(key, value, drawing_ids)
 
-      render(status: :bad_request, html: 'Het antwoord is te lang en kan daardoor niet worden opgeslagen',
-             layout: 'application')
+      render(status: :bad_request, html: I18n.t('questionnaires.answer_too_long'), layout: 'application')
       break
     end
   end
@@ -271,7 +274,7 @@ class QuestionnaireController < ApplicationController
   def check_content_empty
     return if content_present?
 
-    render(status: :bad_request, html: 'Cannot store blank questionnaire responses', layout: 'application')
+    render(status: :bad_request, html: I18n.t('questionnaires.blank_response'), layout: 'application')
   end
 
   def content_present?
@@ -282,18 +285,27 @@ class QuestionnaireController < ApplicationController
   def check_opened_at
     return if @response.opened_at.present?
 
-    render(status: :bad_request, html: 'Cannot accept answers for an unopened response',
-           layout: 'application')
+    render(status: :bad_request, html: I18n.t('questionnaires.unopened_response'), layout: 'application')
   end
 
   def check_informed_consent
     render :informed_consent if @protocol_subscription.needs_informed_consent?
   end
 
+  def relaunch_return_to
+    return super if request.get?
+
+    submitted_response = Response.find_by(id: questionnaire_create_params[:response_id])
+    engine_person = JwtAuthenticator.engine_cookie_person(cookies.signed, platform_session_cookie)
+    return super unless submitted_response.present? && submitted_response.person == engine_person
+
+    questionnaire_path(uuid: submitted_response.uuid)
+  end
+
   def verify_cookie
     return if AuthenticationVerifier.valid? questionnaire_create_params[:response_id], current_user
 
-    render(status: :unauthorized, html: 'Je hebt geen toegang tot deze vragenlijst.', layout: 'application')
+    render(status: :unauthorized, html: I18n.t('questionnaires.no_access'), layout: 'application')
   end
 
   def set_response

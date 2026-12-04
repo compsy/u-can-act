@@ -362,6 +362,13 @@ RSpec.describe QuestionnaireController, type: :controller do
           expect(response.body).to include('Bedankt voor je inzet!')
         end
 
+        it 'thanks the person in their own language' do
+          student.update!(locale: 'fi')
+          delete :destroy, params: { uuid: responseobj.uuid }
+          expect(response.body).to include('Kiitos panoksestasi!')
+          expect(response.body).to include('Kiitos osallistumisestasi!')
+        end
+
         it 'redirects to the correct stop measurement if one is available' do
           protocol_subscription = responseobj.protocol_subscription
           protocol = protocol_subscription.protocol
@@ -490,7 +497,7 @@ RSpec.describe QuestionnaireController, type: :controller do
         expect(responseobj.values).to eq('v1' => 'true')
       end
 
-      it 'redirects to an external callback_url when one is supplied' do
+      it 'redirects to a relative callback_url when one is supplied' do
         expect_any_instance_of(described_class).to receive(:verify_cookie)
         protocol_subscription = FactoryBot.create(:protocol_subscription, start_date: 1.week.ago.at_beginning_of_day)
         responseobj = FactoryBot.create(:response,
@@ -500,12 +507,47 @@ RSpec.describe QuestionnaireController, type: :controller do
 
         post :create, params: {
           response_id: responseobj.id,
-          callback_url: 'https://example.com/completed',
+          callback_url: '/person/unsubscribe',
           content: { 'v1' => 'true' }
         }
 
         expect(response).to have_http_status(:found)
-        expect(response.location).to eq('https://example.com/completed')
+        expect(response.location).to eq('http://test.host/person/unsubscribe')
+      end
+
+      ['https://example.com/completed', '//example.com/completed', '/\\example.com/completed',
+       'javascript:alert(1)', "/\t/example.com/"].each do |callback_url|
+        it "ignores the callback_url #{callback_url.inspect}" do
+          expect_any_instance_of(described_class).to receive(:verify_cookie)
+          protocol_subscription = FactoryBot.create(:protocol_subscription,
+                                                    start_date: 1.week.ago.at_beginning_of_day)
+          responseobj = FactoryBot.create(:response,
+                                          protocol_subscription: protocol_subscription,
+                                          open_from: 1.hour.ago,
+                                          opened_at: 5.minutes.ago)
+
+          post :create, params: { response_id: responseobj.id, callback_url: callback_url, content: { 'v1' => 'true' } }
+
+          expect(response).to have_http_status(:found)
+          expect(response.location).to eq("http://test.host#{klaar_path}")
+        end
+      end
+
+      it 'keeps an encoded callback_url on the own host' do
+        expect_any_instance_of(described_class).to receive(:verify_cookie)
+        protocol_subscription = FactoryBot.create(:protocol_subscription, start_date: 1.week.ago.at_beginning_of_day)
+        responseobj = FactoryBot.create(:response,
+                                        protocol_subscription: protocol_subscription,
+                                        open_from: 1.hour.ago,
+                                        opened_at: 5.minutes.ago)
+
+        post :create, params: {
+          response_id: responseobj.id,
+          callback_url: '/%2F%2Fexample.com/completed',
+          content: { 'v1' => 'true' }
+        }
+
+        expect(response.location).to eq('http://test.host/%2F%2Fexample.com/completed')
       end
 
       it 'redirects to an external measurement redirect_url after completion' do
@@ -540,7 +582,7 @@ RSpec.describe QuestionnaireController, type: :controller do
                                         opened_at: 5.minutes.ago)
         post :create, params: { response_id: responseobj.id, content: {} }
         expect(response).to have_http_status(:bad_request)
-        expect(response.body).to include 'Cannot store blank questionnaire responses'
+        expect(response.body).to include 'Een lege vragenlijst kan niet worden opgeslagen'
         responseobj.reload
         expect(responseobj.completed_at).to be_blank
         expect(responseobj.content).to be_blank
@@ -556,7 +598,7 @@ RSpec.describe QuestionnaireController, type: :controller do
                                         opened_at: 5.minutes.ago)
         post :create, params: { response_id: responseobj.id, content: { 'csrf_failed' => true } }
         expect(response).to have_http_status(:bad_request)
-        expect(response.body).to include 'Cannot store blank questionnaire responses'
+        expect(response.body).to include 'Een lege vragenlijst kan niet worden opgeslagen'
         responseobj.reload
         expect(responseobj.completed_at).to be_blank
         expect(responseobj.content).to be_blank
@@ -569,7 +611,8 @@ RSpec.describe QuestionnaireController, type: :controller do
         responseobj = FactoryBot.create(:response, protocol_subscription: protocol_subscription, open_from: 1.hour.ago)
         post :create, params: { response_id: responseobj.id, content: { 'v1' => 'true' } }
         expect(response).to have_http_status(:bad_request)
-        expect(response.body).to include 'Cannot accept answers for an unopened response'
+        expect(response.body)
+          .to include 'Antwoorden voor een vragenlijst die nog niet geopend is kunnen niet worden geaccepteerd'
         responseobj.reload
         expect(responseobj.completed_at).to be_blank
         expect(responseobj.content).to be_blank
@@ -613,7 +656,7 @@ RSpec.describe QuestionnaireController, type: :controller do
           expect(Rails.logger).to receive(:warn).with(/^\[Attention\]/)
           post :create, params: { response_id: responseobj.id, content: {} }
           expect(response).to have_http_status(:bad_request)
-          expect(response.body).to include 'Cannot store blank questionnaire responses'
+          expect(response.body).to include 'Een lege vragenlijst kan niet worden opgeslagen'
           responseobj.reload
           expect(responseobj.completed_at).to be_blank
           expect(responseobj.content).to be_blank
@@ -687,6 +730,8 @@ RSpec.describe QuestionnaireController, type: :controller do
   end
 
   describe 'from_json' do
+    before { basic_auth 'admin', 'admin' }
+
     it 'should redirect to interactive' do
       post :from_json, params: {}
       expect(response.status).to eq 302
@@ -695,6 +740,8 @@ RSpec.describe QuestionnaireController, type: :controller do
   end
 
   describe 'interactive' do
+    before { basic_auth 'admin', 'admin' }
+
     it 'uses the busy text of the current locale' do
       get :interactive
       expect(response.body).to include("text('Bezig...')")
@@ -708,6 +755,8 @@ RSpec.describe QuestionnaireController, type: :controller do
   end
 
   describe 'interactive_render' do
+    before { basic_auth 'admin', 'admin' }
+
     context 'correct request' do
       let(:content) do
         { questions: [

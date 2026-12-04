@@ -15,7 +15,7 @@ module ApplicationHelper
     @current_user ||= current_user_from_header
     @current_user ||= JwtAuthenticator.auth_from_params(cookies.signed, params)
     @current_user ||= TokenAuthenticator.auth(cookies.signed, params)
-    @current_user ||= JwtAuthenticator.auth_from_cookies(cookies.signed)
+    @current_user ||= JwtAuthenticator.auth_from_cookies(cookies.signed, platform_session_cookie)
     @current_user
   end
 
@@ -144,12 +144,18 @@ module ApplicationHelper
 
   private
 
+  def platform_session_cookie
+    cookies[SdvLaunchController::PLATFORM_SESSION_COOKIE]
+  end
+
   def current_user_from_header
     # current_auth_user is not defined if the including class does not
-    # include Knock::Authenticable. Hence we need to check if it is
+    # include JwtAuthenticatable. Hence we need to check if it is
     # actually defined.
     # @note We need to call this function first, and then fail. We cannot just
     #   check if it is defined, as it is generated automatically.
+    return if token.blank?
+
     current_auth_user&.person
   rescue NameError => _e
     # We don't need to let Appsignal know because this will happen every time we call current_user
